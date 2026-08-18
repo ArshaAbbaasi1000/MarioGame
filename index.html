@@ -7,9 +7,27 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <main class="game-shell" aria-label="Cozy Meadow game scene">
-      <canvas id="game" width="320" height="180"></canvas>
-      <button id="play-again" type="button">Play Again</button>
+    <main class="page-shell">
+      <header class="game-header">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">★</div>
+          <div>
+            <p class="eyebrow">A cozy little adventure</p>
+            <h1>COZY MEADOW</h1>
+          </div>
+        </div>
+        <div class="header-pill">WORLD 1 · 2</div>
+      </header>
+      <section class="game-shell" aria-label="Cozy Meadow game scene">
+        <canvas id="game" width="320" height="180"></canvas>
+        <button id="play-again" type="button">Play Again</button>
+      </section>
+      <footer class="game-footer">
+        <span><kbd>←</kbd> <kbd>→</kbd> move</span>
+        <i></i>
+        <span><kbd>SPACE</kbd> jump</span>
+        <span class="footer-note">collect coins · reach the flag</span>
+      </footer>
     </main>
     <script src="game.js"></script>
   </body>

@@ -1,6 +1,20 @@
 const canvas = document.querySelector('#game');
 const ctx = canvas.getContext('2d');
-ctx.imageSmoothingEnabled = false;
+const VIEW_WIDTH = 320;
+const VIEW_HEIGHT = 180;
+const RENDER_SCALE = 2;
+ctx.imageSmoothingEnabled = true;
+
+function resizeCanvas() {
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = VIEW_WIDTH * RENDER_SCALE * ratio;
+  canvas.height = VIEW_HEIGHT * RENDER_SCALE * ratio;
+  ctx.setTransform(RENDER_SCALE * ratio, 0, 0, RENDER_SCALE * ratio, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+}
+
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
 
 const groundTop = 127;
 const levelWidth = 960;
@@ -36,55 +50,115 @@ const level1 = {
 
 // Level 2 follows the sketch: city building, moon, stages, villains, final stage, and flag.
 const level2 = {
-  ground: [{ x: 0, width: 180 }, { x: 220, width: 210 }, { x: 470, width: 230 }, { x: 740, width: 220 }],
+  // After the first stage the route is suspended over one continuous gap.
+  ground: [{ x: 0, width: 180 }, { x: 740, width: 220 }],
   platforms: [
     { x: 177, y: 106, width: 42, height: 5, label: 'stage 1' },
-    { x: 285, y: 92, width: 52, height: 5, label: 'stage 2' },
-    { x: 395, y: 78, width: 58, height: 5, label: 'stage 3' },
-    { x: 535, y: 100, width: 58, height: 5, label: 'stage 1' },
-    { x: 670, y: 86, width: 64, height: 5, label: 'stage 2' },
-    { x: 785, y: 70, width: 112, height: 5, label: 'final stage' },
+    { x: 235, y: 94, width: 52, height: 5, label: 'stage 2' },
+    { x: 305, y: 82, width: 58, height: 5, label: 'stage 3' },
+    { x: 390, y: 100, width: 58, height: 5, label: 'stage 1' },
+    { x: 480, y: 88, width: 64, height: 5, label: 'stage 2' },
+    { x: 585, y: 76, width: 64, height: 5, label: 'stage 3' },
+    { x: 700, y: 64, width: 112, height: 5, label: 'final stage' },
   ],
   clouds: [],
   flag: { x: 930, poleTop: 69 },
   coins: [
-    { x: 154, y: 101 }, { x: 198, y: 78 }, { x: 250, y: 92 }, { x: 300, y: 67 },
-    { x: 350, y: 108 }, { x: 415, y: 53 }, { x: 475, y: 105 }, { x: 550, y: 73 },
-    { x: 640, y: 88 }, { x: 705, y: 58 }, { x: 806, y: 50 }, { x: 885, y: 48 },
+    { x: 154, y: 101 }, { x: 198, y: 78 }, { x: 250, y: 69 }, { x: 320, y: 57 },
+    { x: 405, y: 75 }, { x: 500, y: 63 }, { x: 610, y: 51 }, { x: 725, y: 39 },
+    { x: 775, y: 39 }, { x: 845, y: 105 }, { x: 885, y: 92 }, { x: 925, y: 108 },
   ],
   enemies: [
-    { x: 245, y: 107, width: 13, height: 20, left: 224, right: 330, speed: 0.65, direction: 1, big: false },
-    { x: 485, y: 107, width: 13, height: 20, left: 474, right: 570, speed: 0.75, direction: -1, big: false },
-    { x: 825, y: 50, width: 18, height: 20, left: 795, right: 875, speed: 0.4, direction: 1, big: true },
+    { x: 246, y: 74, width: 13, height: 20, left: 238, right: 279, speed: 0.65, direction: 1, big: false },
+    { x: 495, y: 68, width: 13, height: 20, left: 486, right: 535, speed: 0.75, direction: -1, big: false },
+    { x: 735, y: 44, width: 18, height: 20, left: 710, right: 795, speed: 0.4, direction: 1, big: true },
   ],
 };
 let coins = level1.coins.map((coin) => ({ ...coin, collected: false }));
 const playAgain = document.querySelector('#play-again');
 
 function rect(x, y, width, height, color) { ctx.fillStyle = color; ctx.fillRect(Math.round(x), Math.round(y), width, height); }
+function roundedRect(x, y, width, height, radius, color) {
+  const r = Math.min(radius, width / 2, height / 2);
+  ctx.fillStyle = color; ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + width - r, y); ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+  ctx.lineTo(x + width, y + height - r); ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+  ctx.lineTo(x + r, y + height); ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.fill();
+}
+function glowCircle(x, y, radius, color, blur = 8) {
+  ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = blur; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function gradientRect(x, y, width, height, top, bottom) {
+  const gradient = ctx.createLinearGradient(0, y, 0, y + height);
+  gradient.addColorStop(0, top); gradient.addColorStop(1, bottom);
+  ctx.fillStyle = gradient; ctx.fillRect(x, y, width, height);
+}
 function activeLevel() { return currentLevel === 1 ? level1 : level2; }
 function horizontalOverlap(item) { return hero.x + hero.width > item.x && hero.x < item.x + item.width; }
 function fullyOverGround(ground) { return hero.x >= ground.x && hero.x + hero.width <= ground.x + ground.width; }
 
 function drawCloud(x, y) {
-  const cloud = '#f7fbf4';
-  rect(x + 4, y + 4, 28, 7, cloud); rect(x + 9, y, 12, 5, cloud); rect(x + 16, y + 2, 12, 7, cloud); rect(x, y + 7, 36, 4, cloud);
+  ctx.save(); ctx.shadowColor = 'rgb(92 120 150 / 18%)'; ctx.shadowBlur = 5;
+  roundedRect(x, y + 5, 36, 9, 5, '#f7fbf4');
+  glowCircle(x + 12, y + 5, 7, '#fffdf7', 0); glowCircle(x + 23, y + 5, 8, '#fffdf7', 0);
+  ctx.restore();
+}
+
+function drawMeadowBackground() {
+  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_HEIGHT);
+  sky.addColorStop(0, '#75c9e1'); sky.addColorStop(0.5, '#b7e4e4'); sky.addColorStop(1, '#f4dfbd');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+  glowCircle(255, 35, 18, '#ffe2a0', 18);
+  ctx.fillStyle = '#fff1c2'; ctx.beginPath(); ctx.arc(255, 35, 10, 0, Math.PI * 2); ctx.fill();
+
+  // Layered hills make the quiet level feel like a place rather than a flat backdrop.
+  ctx.fillStyle = '#9acfc0'; ctx.beginPath(); ctx.moveTo(0, 109);
+  ctx.quadraticCurveTo(43, 73, 89, 108); ctx.quadraticCurveTo(137, 58, 193, 108);
+  ctx.quadraticCurveTo(245, 76, 320, 105); ctx.lineTo(320, 127); ctx.lineTo(0, 127); ctx.fill();
+  ctx.fillStyle = '#77b89f'; ctx.beginPath(); ctx.moveTo(0, 119);
+  ctx.quadraticCurveTo(54, 91, 108, 119); ctx.quadraticCurveTo(168, 83, 224, 118);
+  ctx.quadraticCurveTo(278, 94, 320, 115); ctx.lineTo(320, 127); ctx.lineTo(0, 127); ctx.fill();
+}
+
+function drawMeadowGroundDetails(x, width) {
+  // Dirt layers, stones, roots, and little grass clusters stay decorative only.
+  const dirt = ctx.createLinearGradient(0, groundTop + 4, 0, VIEW_HEIGHT);
+  dirt.addColorStop(0, '#a97859'); dirt.addColorStop(0.35, '#8a5d4c'); dirt.addColorStop(1, '#674653');
+  ctx.fillStyle = dirt; ctx.fillRect(x, groundTop + 5, width, VIEW_HEIGHT - groundTop - 5);
+  for (let localX = 12; localX < width - 8; localX += 27) {
+    const stoneX = x + localX;
+    roundedRect(stoneX, 144 + (localX % 11), 5, 2, 1, '#b98868');
+    roundedRect(stoneX + 10, 164 - (localX % 9), 3, 2, 1, '#5f4550');
+    ctx.strokeStyle = '#5e8c68'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(stoneX + 18, groundTop + 5); ctx.quadraticCurveTo(stoneX + 15, groundTop + 10, stoneX + 19, groundTop + 14); ctx.stroke();
+  }
+  for (let grassX = x + 8; grassX < x + width; grassX += 31) {
+    ctx.strokeStyle = '#5f9e72'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(grassX, groundTop + 1); ctx.lineTo(grassX - 2, groundTop - 4); ctx.moveTo(grassX, groundTop + 1); ctx.lineTo(grassX + 3, groundTop - 5); ctx.stroke();
+  }
 }
 
 function drawNeonCity() {
-  const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_HEIGHT);
   sky.addColorStop(0, '#30366f');
   sky.addColorStop(0.56, '#252a62');
   sky.addColorStop(1, '#171b45');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
   // A few quiet lights keep the skyline cozy instead of visually noisy.
   rect(25, 18, 2, 2, '#ffe9a6'); rect(91, 20, 2, 2, '#8de9e0'); rect(191, 17, 2, 2, '#f4a6dc');
   rect(311, 27, 2, 2, '#ffe9a6');
   // The sketch's bright crescent moon.
-  ctx.fillStyle = '#ffe36d'; ctx.beginPath(); ctx.arc(267, 28, 14, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#171b4a'; ctx.beginPath(); ctx.arc(274, 23, 13, 0, Math.PI * 2); ctx.fill();
+  glowCircle(267, 28, 14, '#ffe36d', 12);
+  ctx.fillStyle = '#30366f'; ctx.beginPath(); ctx.arc(274, 23, 13, 0, Math.PI * 2); ctx.fill();
   rect(253, 44, 3, 3, '#f4a6dc'); rect(278, 50, 2, 2, '#72e7e4');
+  // Hazy distant skyline adds depth behind the brighter foreground buildings.
+  ctx.fillStyle = '#3d427f';
+  for (let x = 0; x < VIEW_WIDTH; x += 24) {
+    const height = 18 + (x * 7 % 24); ctx.fillRect(x, 119 - height, 18, height);
+  }
   const buildings = [
     { x: 18, y: 55, w: 42, h: 72, c: '#353875' }, { x: 73, y: 37, w: 38, h: 90, c: '#30346d' },
     { x: 121, y: 61, w: 48, h: 66, c: '#3a3c82' }, { x: 180, y: 44, w: 34, h: 83, c: '#30346d' },
@@ -92,66 +166,84 @@ function drawNeonCity() {
   ];
   const neonColors = ['#55e8df', '#f05cc2', '#ffe36d', '#8d7cff'];
   for (const [buildingIndex, building] of buildings.entries()) {
-    rect(building.x, building.y, building.w, building.h, building.c);
-    rect(building.x, building.y, 2, building.h, buildingIndex % 2 ? '#ef56ad' : '#55e8df');
+    gradientRect(building.x, building.y, building.w, building.h, building.c, '#202452');
+    ctx.save(); ctx.shadowColor = buildingIndex % 2 ? '#ef56ad' : '#55e8df'; ctx.shadowBlur = 5;
+    rect(building.x, building.y, 2, building.h, buildingIndex % 2 ? '#ef56ad' : '#55e8df'); ctx.restore();
     for (let wx = building.x + 7; wx < building.x + building.w - 4; wx += 13) {
       for (let wy = building.y + 8, row = 0; wy < groundTop - 8; wy += 14, row += 1) {
-        rect(wx, wy, 5, 5, neonColors[(buildingIndex + row) % neonColors.length]);
+        roundedRect(wx, wy, 5, 5, 1, neonColors[(buildingIndex + row) % neonColors.length]);
       }
     }
   }
   rect(74, 34, 36, 3, '#55e8df'); rect(121, 58, 48, 2, '#f05cc2');
   rect(180, 41, 34, 3, '#ffe36d'); rect(225, 57, 49, 2, '#8d7cff');
-  rect(0, 123, canvas.width, 4, '#5752a2');
+  ctx.save(); ctx.shadowColor = '#f05cc2'; ctx.shadowBlur = 8;
+  roundedRect(12, 78, 20, 8, 2, '#e94fa7'); roundedRect(17, 80, 10, 2, 1, '#ffe36d');
+  roundedRect(237, 80, 25, 8, 2, '#4154bf'); roundedRect(241, 82, 17, 2, 1, '#55e8df'); ctx.restore();
+  // Street-level reflections and lamps make the lower city readable.
+  gradientRect(0, 116, VIEW_WIDTH, 7, '#252967', '#15183d');
+  for (let lampX = 22; lampX < VIEW_WIDTH; lampX += 42) {
+    rect(lampX, 105, 1, 14, '#6e76bd'); glowCircle(lampX + 1, 104, 2, '#ffe36d', 7);
+  }
+  gradientRect(0, 123, VIEW_WIDTH, 4, '#8177cf', '#45458d');
 }
 
 function drawScene() {
   const level = activeLevel();
   if (currentLevel === 2) drawNeonCity();
   else {
-    rect(0, 0, canvas.width, canvas.height, '#bde5ed');
-    for (const cloud of level.clouds) { const x = cloud.x - cameraX * 0.35; if (x > -40 && x < canvas.width) drawCloud(x, cloud.y); }
-    rect(0, 119, canvas.width, 8, '#d9eee0');
+    drawMeadowBackground();
+    for (const cloud of level.clouds) { const x = cloud.x - cameraX * 0.35; if (x > -40 && x < VIEW_WIDTH) drawCloud(x, cloud.y); }
+    rect(0, 119, VIEW_WIDTH, 8, '#d9eee0');
   }
   for (const ground of level.ground) {
-    const x = ground.x - cameraX; if (x + ground.width < 0 || x > canvas.width) continue;
-    rect(x, groundTop, ground.width, canvas.height - groundTop, currentLevel === 2 ? '#292a72' : '#a9d59e');
-    rect(x, groundTop, ground.width, 4, currentLevel === 2 ? '#e457b2' : '#8fbe8a');
-    rect(x, groundTop + 4, ground.width, 3, currentLevel === 2 ? '#6b55b9' : '#b9dda9');
+    const x = ground.x - cameraX; if (x + ground.width < 0 || x > VIEW_WIDTH) continue;
+    if (currentLevel === 2) {
+      gradientRect(x, groundTop, ground.width, VIEW_HEIGHT - groundTop, '#3c3d91', '#202355');
+      roundedRect(x, groundTop - 1, ground.width, 6, 2, '#ec6bc3'); rect(x, groundTop + 3, ground.width, 2, '#7664c0');
+    } else {
+      drawMeadowGroundDetails(x, ground.width);
+      roundedRect(x, groundTop - 1, ground.width, 6, 2, '#8fbe8a'); rect(x, groundTop + 3, ground.width, 2, '#cfe8b8');
+    }
   }
   for (const platform of level.platforms) {
-    const x = platform.x - cameraX; if (x + platform.width < 0 || x > canvas.width) continue;
+    const x = platform.x - cameraX; if (x + platform.width < 0 || x > VIEW_WIDTH) continue;
     const base = currentLevel === 2 ? '#4347a0' : '#8fbe8a';
     const edge = currentLevel === 2 ? '#ed65c0' : '#c5e2ae';
-    rect(x, platform.y, platform.width, platform.height, base); rect(x + 2, platform.y + 1, platform.width - 4, 2, edge);
+    ctx.save(); ctx.shadowColor = currentLevel === 2 ? '#ef56ad' : 'rgb(71 114 75 / 25%)'; ctx.shadowBlur = 5;
+    roundedRect(x, platform.y, platform.width, platform.height + 2, 2, base); ctx.restore();
+    roundedRect(x + 3, platform.y, platform.width - 6, 2, 1, edge);
   }
   for (const coin of coins) {
-      if (coin.collected) continue; const x = coin.x - cameraX; if (x < -10 || x > canvas.width) continue;
-      rect(x + 2, coin.y, 4, 2, '#ffe69a'); rect(x, coin.y + 2, 8, 7, '#e9b94e'); rect(x + 2, coin.y + 2, 3, 5, '#fff0a9'); rect(x + 2, coin.y + 9, 4, 2, '#d99c36');
+      if (coin.collected) continue; const x = coin.x - cameraX; if (x < -10 || x > VIEW_WIDTH) continue;
+      glowCircle(x + 4, coin.y + 5, 5, '#f4bf4b', 5); glowCircle(x + 3, coin.y + 3, 2, '#fff4b2', 0);
   }
   const flagX = level.flag.x - cameraX;
-  rect(flagX, level.flag.poleTop, 3, groundTop - level.flag.poleTop, currentLevel === 2 ? '#d8d6ef' : '#806b83');
-  rect(flagX + 3, level.flag.poleTop + 3, 19, 10, currentLevel === 2 ? '#ef56ad' : '#e58b83');
-  rect(flagX + 3, level.flag.poleTop + 3, 14, 3, currentLevel === 2 ? '#ffe36d' : '#f4b09a');
+  rect(flagX, level.flag.poleTop, 2, groundTop - level.flag.poleTop, currentLevel === 2 ? '#e9e8ff' : '#806b83');
+  ctx.save(); ctx.shadowColor = currentLevel === 2 ? '#ef56ad' : '#e58b83'; ctx.shadowBlur = 5;
+  roundedRect(flagX + 2, level.flag.poleTop + 3, 20, 11, 2, currentLevel === 2 ? '#ef56ad' : '#e58b83'); ctx.restore();
+  rect(flagX + 4, level.flag.poleTop + 4, 12, 2, currentLevel === 2 ? '#ffe36d' : '#f4b09a');
   if (currentLevel === 2) for (const enemy of level.enemies) drawEnemy(enemy);
 }
 
 function drawEnemy(enemy) {
   const x = Math.round(enemy.x - cameraX); const y = Math.round(enemy.y); const color = enemy.big ? '#ef56ad' : '#d84a78';
-  rect(x + 2, y, enemy.width - 4, 3, '#f5c2d4'); rect(x, y + 3, enemy.width, 10, color);
+  ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = enemy.big ? 8 : 4;
+  roundedRect(x + 2, y, enemy.width - 4, 5, 2, '#f5c2d4'); roundedRect(x, y + 3, enemy.width, 11, 3, color); ctx.restore();
   rect(x + 2, y + 6, 3, 3, '#171b4a'); rect(x + enemy.width - 5, y + 6, 3, 3, '#171b4a');
-  rect(x + 2, y + 13, 4, 7, '#592b70'); rect(x + enemy.width - 6, y + 13, 4, 7, '#592b70');
+  roundedRect(x + 2, y + 13, 4, 7, 2, '#592b70'); roundedRect(x + enemy.width - 6, y + 13, 4, 7, 2, '#592b70');
 }
 
 function drawHero() {
   const x = Math.round(hero.x - cameraX); const y = Math.round(hero.y);
-  rect(x - 2, groundTop - 1, 16, 2, currentLevel === 2 ? '#1a174b' : '#86b77f');
-  rect(x + 2, y, 8, 2, '#d95752'); rect(x + 1, y + 2, 10, 3, '#d95752'); rect(x + 3, y, 5, 1, '#f07868');
+  ctx.save(); ctx.shadowColor = currentLevel === 2 ? '#ef56ad' : 'rgb(66 100 72 / 30%)'; ctx.shadowBlur = 4;
+  roundedRect(x - 2, groundTop - 1, 16, 3, 2, currentLevel === 2 ? '#1a174b' : '#86b77f'); ctx.restore();
+  roundedRect(x + 2, y, 8, 3, 2, '#d95752'); roundedRect(x + 1, y + 2, 10, 4, 2, '#d95752'); rect(x + 3, y, 5, 1, '#f07868');
   if (hero.facing === 'right') rect(x + 8, y + 4, 5, 2, '#c74649'); else rect(x - 1, y + 4, 5, 2, '#c74649');
   rect(x + 1, y + 5, 10, 6, '#f2c6a5');
   if (hero.facing === 'right') { rect(x + 8, y + 5, 4, 3, '#f2c6a5'); rect(x + 8, y + 6, 2, 2, '#5c5363'); rect(x + 7, y + 8, 4, 2, '#754f4a'); rect(x + 10, y + 9, 2, 1, '#b8756a'); }
   else { rect(x - 1, y + 5, 4, 3, '#f2c6a5'); rect(x + 2, y + 6, 2, 2, '#5c5363'); rect(x + 1, y + 8, 4, 2, '#754f4a'); rect(x, y + 9, 2, 1, '#b8756a'); }
-  rect(x + 2, y + 11, 8, 4, '#d95752'); rect(x + 3, y + 13, 6, 5, '#397fa1'); rect(x + 4, y + 13, 2, 2, '#f4cf5d'); rect(x + 8, y + 13, 2, 2, '#f4cf5d');
+  roundedRect(x + 2, y + 11, 8, 5, 2, '#d95752'); roundedRect(x + 3, y + 13, 6, 5, 1, '#397fa1'); rect(x + 4, y + 13, 2, 2, '#f4cf5d'); rect(x + 8, y + 13, 2, 2, '#f4cf5d');
   rect(x, y + 12, 2, 4, '#f2c6a5'); rect(x + 10, y + 12, 2, 4, '#f2c6a5'); rect(x + 1, y + 16, 4, 4, '#7b4e3e'); rect(x + 7, y + 16, 4, 4, '#7b4e3e');
 }
 
@@ -159,8 +251,9 @@ function drawHud() {
   const panel = currentLevel === 2 ? '#24245c' : '#fff8ed';
   const border = currentLevel === 2 ? '#ef56ad' : '#e4c9ad';
   const ink = currentLevel === 2 ? '#fff3a8' : '#5c5363';
-  rect(6, 6, 128, 17, '#101334'); rect(7, 7, 126, 15, panel);
-  rect(7, 7, 3, 15, border); rect(130, 7, 3, 15, border);
+  ctx.save(); ctx.shadowColor = 'rgb(12 15 45 / 35%)'; ctx.shadowBlur = 6;
+  roundedRect(7, 7, 126, 16, 5, panel); ctx.restore();
+  roundedRect(7, 7, 4, 16, 2, border); roundedRect(129, 7, 4, 16, 2, border);
   ctx.fillStyle = ink; ctx.font = 'bold 7px monospace';
   ctx.fillText(`WORLD ${currentLevel}`, 13, 16);
   ctx.fillText(`COINS ${String(score).padStart(2, '0')}`, 61, 16);
@@ -182,7 +275,7 @@ function resetLevel2Start() { resetHero(18); }
 function loseLife() { lives -= 1; if (lives <= 0) { gameOver = true; playAgain.style.display = 'block'; } else resetHero(currentLevel === 1 ? heroStart.x : 18); }
 
 function updateCamera() {
-  const target = Math.max(0, Math.min(levelWidth - canvas.width, hero.x - 100)); cameraX += (target - cameraX) * 0.12;
+  const target = Math.max(0, Math.min(levelWidth - VIEW_WIDTH, hero.x - 100)); cameraX += (target - cameraX) * 0.12;
   if (Math.abs(target - cameraX) < 0.05) cameraX = target;
 }
 
@@ -214,7 +307,7 @@ function update() {
   const onGround = !landed && hero.y >= groundTop - hero.height && hero.y + hero.height >= groundTop && level.ground.some((ground) => fullyOverGround(ground));
   if (onGround) { hero.y = groundTop - hero.height; hero.velocityY = 0; }
   hero.onGround = landed || onGround;
-  if (hero.y > canvas.height + 24) { loseLife(); return; }
+  if (hero.y > VIEW_HEIGHT + 24) { loseLife(); return; }
   collectCoins();
   if (currentLevel === 2) updateEnemies();
   if (hero.x + hero.width >= level.flag.x) { if (currentLevel === 1) changeToLevel2(); else { won = true; playAgain.style.display = 'block'; } }
@@ -225,10 +318,10 @@ function drawOverlay(title, detail) {
   const panel = currentLevel === 2 ? '#24245c' : '#fff8ed';
   const border = currentLevel === 2 ? '#ef56ad' : '#e4c9ad';
   const ink = currentLevel === 2 ? '#ffe36d' : '#806b83';
-  rect(75, 45, 170, 70, '#101334');
-  rect(78, 48, 164, 64, panel);
+  ctx.save(); ctx.shadowColor = 'rgb(8 10 34 / 55%)'; ctx.shadowBlur = 14;
+  roundedRect(78, 48, 164, 64, 8, panel); ctx.restore();
   ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.strokeRect(78, 48, 164, 64);
-  rect(84, 54, 152, 2, border); rect(84, 104, 152, 2, border);
+  roundedRect(88, 54, 144, 2, 1, border); roundedRect(88, 104, 144, 2, 1, border);
   ctx.fillStyle = ink; ctx.font = 'bold 17px monospace'; ctx.fillText(title, title === 'YOU WIN!' ? 111 : 97, 76);
   ctx.font = 'bold 7px monospace'; ctx.fillText(detail, 113, 92);
 }
